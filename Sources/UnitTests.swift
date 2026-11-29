@@ -10,6 +10,7 @@
 // hook records the real screen. tools/run-tests.sh runs these checks and the offscreen hooks together.
 
 import AppKit
+import CryptoKit
 
 @MainActor
 enum UnitTests {
@@ -41,11 +42,13 @@ enum UnitTests {
         if got == want { passed += 1 } else { failures.append("\(name): got \(got), want \(want)") }
     }
 
+
     // MARK: Claude Code's rules
 
     private static func actionPrompt() {
         let p = ClaudeCodeSession.overlayPrompt
         check("safety floor comes first", p.hasPrefix("Mercury's safety rules."), true)
+        check("getting it done comes straight after the floor", p.hasPrefix(SafetyFloor.text + "\n\n" + GettingItDone.text), true)
         check("prepare_message is the default", p.contains("prepare_message tool is the default"), true)
         check("fallback only on a clear send", p.contains("Only when the user clearly says to send it for them"), true)
         if HandsOn.current == .balanced {
@@ -117,6 +120,23 @@ enum UnitTests {
         check("OpenRouter key spotted", AIService.spot(key: "sk-or-v1-abc"), .openrouter)
         check("Grok key spotted", AIService.spot(key: "xai-abc"), .grok)
         check("ChatGPT keeps the old Keychain place", AIService.chatgpt.keyAccount, Keychain.openAIAccount)
+        let codexOut = """
+        {"type":"thread.started","thread_id":"t1"}
+        {"type":"item.completed","item":{"id":"i0","type":"reasoning","text":"thinking"}}
+        {"type":"item.completed","item":{"id":"i1","type":"agent_message","text":"It's 2x."}}
+        {"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":3}}
+        """
+        check("Codex final message read", PlanBrain.codexAnswer(codexOut).text ?? "nil", "It's 2x.")
+        check("Codex failure read", PlanBrain.codexAnswer(#"{"type":"turn.failed","error":{"message":"usage limit reached"}}"#).error ?? "nil", "usage limit reached")
+        check("Antigravity answer read", PlanBrain.antigravityAnswer(#"{"status":"success","response":"Hello","conversation_id":"c"}"#).text ?? "nil", "Hello")
+        check("Antigravity error read", PlanBrain.antigravityAnswer(#"{"status":"error","error":"authentication required"}"#).error ?? "nil", "authentication required")
+        check("plan limit explained", PlanBrain.friendly(.codex, "usage limit reached").hasPrefix("You've reached your ChatGPT plan's limit"), true)
+        check("plan sign in explained", PlanBrain.friendly(.antigravity, "authentication required").hasPrefix("Your Google sign in"), true)
+        check("Grok answer read", PlanBrain.grokAnswer(#"{"text":"Hello","stopReason":"end_turn","sessionId":"s"}"#).text ?? "nil", "Hello")
+        check("Grok error read", PlanBrain.grokAnswer(#"{"type":"error","message":"not logged in"}"#).error ?? "nil", "not logged in")
+        check("Grok plan brain kept", AssistantBrain(rawValue: "grokPlan") == .grokPlan && PlanCLI.grok.brain == .grokPlan, true)
+        check("only Antigravity signs in through Terminal", PlanCLI.antigravity.hasLoginCommand || !PlanCLI.codex.hasLoginCommand || !PlanCLI.grok.hasLoginCommand, false)
+        check("ChatGPT plan uses Codex", { () -> Bool in AssistantBrain(rawValue: "codex") == .codex }(), true)
         check("new Gemini key spotted", GeminiClient.isGemini(key: "AQ.example", base: ""), true)
         check("old Gemini key spotted", GeminiClient.isGemini(key: "AIzaTest", base: ""), true)
         check("OpenAI key isn't Gemini", GeminiClient.isGemini(key: "sk-proj-test", base: "https://api.openai.com/v1"), false)

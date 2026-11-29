@@ -378,18 +378,22 @@ struct Pill: View {
     var strong = false
     let remove: () -> Void
     var body: some View {
+        // A long rule wraps onto as many lines as it needs, inside the card, so all of it is always readable.
+        // A one line pill is 32 high with 16 corners, so it still reads as a capsule.
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         HStack(spacing: 8) {
-            Text(text).font(.system(size: 12.5, weight: .bold)).foregroundStyle(Palette.ink).lineLimit(1)
+            Text(text).font(.system(size: 12.5, weight: .bold)).foregroundStyle(Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
             Button(action: remove) {
                 MercuryGlyph(kind: .close).foregroundStyle(Palette.subtle).frame(width: 8, height: 8)
                     .frame(width: 18, height: 18).background(Circle().fill(Palette.subtle.opacity(0.12)))
             }
             .buttonStyle(PressStyle()).help("Remove")
         }
-        .padding(.leading, 14).padding(.trailing, 7).frame(height: 32)
-        .background(Capsule().fill(Chunk.face))
-        .overlay(Capsule().strokeBorder(Chunk.rim, lineWidth: 2))
-        .background(Capsule().fill(Chunk.lip).offset(y: 3))
+        .padding(.leading, 14).padding(.trailing, 7).padding(.vertical, 7).frame(minHeight: 32)
+        .background(shape.fill(Chunk.face))
+        .overlay(shape.strokeBorder(Chunk.rim, lineWidth: 2))
+        .background(shape.fill(Chunk.lip).offset(y: 3))
         .padding(.bottom, 3)
     }
 }
@@ -471,14 +475,21 @@ struct FactRow: View {
     }
 }
 
-/// Lays out pills left to right, wrapping onto new lines.
+/// Lays out pills left to right, wrapping onto new lines. A pill never gets wider than the row: a long one is
+/// offered the row's width and wraps its own text, so nothing runs past the card's edge.
 struct Flow: Layout {
     var spacing: CGFloat = 8
+    private func size(_ s: LayoutSubview, in width: CGFloat) -> CGSize {
+        let ideal = s.sizeThatFits(.unspecified)
+        guard ideal.width > width else { return ideal }
+        let fitted = s.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        return CGSize(width: min(fitted.width, width), height: fitted.height)
+    }
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? 600
         var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0
         for s in subviews {
-            let size = s.sizeThatFits(.unspecified)
+            let size = size(s, in: width)
             if x > 0 && x + size.width > width { x = 0; y += row + spacing; row = 0 }
             x += size.width + spacing; row = max(row, size.height)
         }
@@ -487,7 +498,7 @@ struct Flow: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var x = bounds.minX, y = bounds.minY, row: CGFloat = 0
         for s in subviews {
-            let size = s.sizeThatFits(.unspecified)
+            let size = size(s, in: bounds.width)
             if x > bounds.minX && x + size.width > bounds.maxX { x = bounds.minX; y += row + spacing; row = 0 }
             s.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
             x += size.width + spacing; row = max(row, size.height)

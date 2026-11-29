@@ -74,7 +74,7 @@ extension Settings {
 /// Which brain answers: the Claude Code you already use (your memory, apps and subscription), or
 /// the plain API with an API key.
 enum AssistantBrain: String, CaseIterable, Identifiable {
-    case claudeCode, free, openai, api
+    case claudeCode, free, openai, api, codex, antigravity, grokPlan
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -82,6 +82,9 @@ enum AssistantBrain: String, CaseIterable, Identifiable {
         case .free: "Mercury's free AI"
         case .openai: "Your own key (OpenAI, Gemini and more)"
         case .api: "Anthropic API key"
+        case .codex: "Your ChatGPT plan"
+        case .antigravity: "Your Google account (Gemini)"
+        case .grokPlan: "Your SuperGrok plan"
         }
     }
 }
@@ -105,6 +108,7 @@ final class AssistantModel: ObservableObject {
         var replyTo: ChatReply? = nil
         /// Several messages replied to at once, each with its own question.
         var replies: [ChatReply] = []
+        var figuresKey = UUID().uuidString
         /// What you asked, including the questions under each message, for the brains that need history as text.
         @MainActor var fullQuestion: String {
             guard !replies.isEmpty else { return question }
@@ -159,12 +163,18 @@ final class AssistantModel: ObservableObject {
     static let screenPrompt = "Help me with what's on my screen right now: what is it, and what should I do or know?"
 
     let listener = LiveListener()
-    let session = ClaudeCodeSession()
+    let session: ClaudeCodeSession
+    /// Test models never save chats or touch the panel's real Claude conversation.
+    private let testing: Bool
     var panelNumber: () -> [Int] = { [] }
     private var current: Task<Void, Never>?
 
-    /// Test renders pass true so they never touch your saved chats.
+    /// Test renders pass true so they never touch your saved chats, figures included.
     init(forTesting: Bool = false) {
+        testing = forTesting
+        session = ClaudeCodeSession(profile: forTesting
+            ? ClaudeCodeSession.Profile(sessionKey: "assistantTestSessionID", prompt: { ClaudeCodeSession.overlayPrompt }, isJob: false)
+            : .assistant)
         listener.onChange = { [weak self] in
             guard let self else { return }
             self.lines = self.listener.lines.suffix(30).map(\.text)
@@ -186,13 +196,15 @@ final class AssistantModel: ObservableObject {
         replyingTo = nil
         exchanges = c.turns.map {
             Exchange(question: $0.question, answer: $0.answer, withScreen: $0.withScreen, activity: nil,
-                     reactions: $0.reactions, reactionsTold: true, at: $0.at, replyTo: $0.replyTo, replies: $0.replies ?? [])
+                     reactions: $0.reactions, reactionsTold: true, at: $0.at, replyTo: $0.replyTo, replies: $0.replies ?? [],
+                     figuresKey: $0.figures ?? UUID().uuidString)
         }
         session.switchTo(c.claudeSession)
     }
 
     /// Saves the chat on screen (only finished answers).
     func persist() {
+        guard !testing else { return }
         let turns = exchanges.filter { !$0.answer.isEmpty }.map {
             ChatRecord.Turn(question: $0.question, answer: $0.answer, withScreen: $0.withScreen, at: $0.at, reactions: $0.reactions, replyTo: $0.replyTo,
                             replies: $0.replies.isEmpty ? nil : $0.replies)
@@ -274,6 +286,7 @@ final class AssistantModel: ObservableObject {
         }
     }
 
+
     func ask(_ preset: String? = nil) {
         var q = (preset ?? input).trimmingCharacters(in: .whitespacesAndNewlines)
         if approval != nil, preset == nil, !q.isEmpty {
@@ -294,15 +307,16 @@ final class AssistantModel: ObservableObject {
         // Mercury is told which message you mean; only the quote shows in the chat.
         var replyNote = reply.map { "(I'm replying to \($0.mine ? "something I said earlier" : "this message of yours"): \"\($0.text.prefix(1500))\")\n\n" } ?? ""
         if picked.count > 1 { replyNote = Self.multiReplyNote(picked, more: q) }
-        let note = contextNote() + replyNote
-        let history = exchanges.map { AssistantClient.Turn(question: $0.fullQuestion, answer: $0.answer) }
+        var note = contextNote() + replyNote
+        // The last 40 turns only: sending a whole long chat with every question made answers slower and dearer.
+        let history = exchanges.suffix(40).map { AssistantClient.Turn(question: $0.fullQuestion, answer: $0.answer) }
         exchanges.append(Exchange(question: q, answer: "", withScreen: seeScreen, activity: seeScreen ? "Looking at your screen…" : "Thinking…",
                                   replyTo: reply, replies: picked.count > 1 ? picked : []))
         let index = exchanges.count - 1
         let transcript = listener.recent()
         let screen = seeScreen
         current = Task {
-            let shot = screen ? await ScreenGrab.jpeg(excluding: panelNumber()) : nil
+            var shot = screen ? await ScreenGrab.jpeg(excluding: panelNumber()) : nil
             if Settings.assistantBrain == .claudeCode {
                 var text = ""
                 if !transcript.isEmpty { text += "<recent_conversation>\n\(transcript)\n</recent_conversation>\n\n" }
@@ -319,6 +333,9 @@ final class AssistantModel: ObservableObject {
                 switch Settings.assistantBrain {
                 case .free: try await FreeAI.ask(note + q, history: history, screenshot: shot, transcript: transcript, onText: onText)
                 case .openai: try await OpenAIClient.ask(note + q, history: history, screenshot: shot, transcript: transcript, onText: onText)
+                case .codex: try await PlanBrain.ask(.codex, question: note + q, history: history, screenshot: shot, transcript: transcript, onText: onText)
+                case .grokPlan: try await PlanBrain.ask(.grok, question: note + q, history: history, screenshot: shot, transcript: transcript, onText: onText)
+                case .antigravity: try await PlanBrain.ask(.antigravity, question: note + q, history: history, screenshot: shot, transcript: transcript, onText: onText)
                 default: try await AssistantClient.ask(note + q, history: history, screenshot: shot, transcript: transcript, onText: onText)
                 }
             } catch is CancellationError {
@@ -420,6 +437,8 @@ final class AssistantModel: ObservableObject {
             persist()
         }
     }
+
+
 
     // MARK: Talking to it
 

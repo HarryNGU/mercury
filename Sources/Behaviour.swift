@@ -22,6 +22,23 @@ enum SafetyFloor {
     """
 }
 
+/// Harry, 23 Nov: Mercury kept answering "I can't", "I'm not allowed" or "I don't have a tool" and then managed
+/// once he explained how. Carrying out the request is its core job; the safety floor above is the only limit.
+/// Goes straight after the floor, at every hands on level.
+enum GettingItDone {
+    static let text = """
+    Getting it done comes first. The user asked for this, so your job is to finish it, not to decide whether \
+    it is possible. Before you ever say you can't, aren't allowed or have no tool for something, look again at \
+    every tool you have (Mercury's mac_ and phone_ tools and its other tools, connected apps, the web) and try at \
+    least two genuinely different routes, checking each result. The only real limits are Mercury's safety rules \
+    and a refusal from one of Mercury's own tools; a guess that something won't work is not a limit. When a rule \
+    or a tool refuses a step, do everything else you can, then tell the user in plain words which rule stopped \
+    which step and the one thing they can do or allow to finish it. If permission is all that's missing, ask \
+    for it in one short question instead of giving up. Never end with a bare "I can't", "I'm not allowed" or \
+    "I don't have a tool for that". In Suggest only, find the route and show it rather than doing it.
+    """
+}
+
 /// How much Mercury does by itself. Mostly matters for Claude Code, the brain that can act on the Mac.
 enum HandsOn: String, CaseIterable, Identifiable {
     case suggest, balanced, goForIt
@@ -54,10 +71,11 @@ enum HandsOn: String, CaseIterable, Identifiable {
 
     static var current: HandsOn { HandsOn(rawValue: Settings.d.string(forKey: "handsOn") ?? "") ?? .balanced }
 
+    static let driveRoute = "another connected app, a web search or a command"
+
     static let findingAWay = """
     Finding a way: don't answer "I can't" or hand a step back to the user when you could do it yourself. If the \
-    first tool is limited, try another route with the tools you have, such as driving the app on screen with \
-    AppleScript or the computer tools, and check the result with a screenshot. Do the obvious next read only step \
+    first tool is limited, try another route with the tools you have, such as \(driveRoute). Do the obvious next read only step \
     yourself (searching, opening a page, reading a file) and give the result; steps that change something still \
     need the user to have asked for them. If you need the user to allow or give you something, say exactly what \
     and why, like "I can do this if you let me do X; otherwise I can do Y". Never trade away security or privacy \
@@ -102,8 +120,17 @@ enum MyRules {
     }
     /// One rule per line.
     static var list: [String] {
-        get { load().split(separator: "\n").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "-•* ").union(.whitespaces)) }.filter { !$0.isEmpty } }
-        set { save(newValue.joined(separator: "\n")) }
+        get {
+            // Picture tests: -shotRules "one|two" on the command line only (never saved), since a test copy can't
+            // read the protected rules file.
+            if let t = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["shotRules"] as? String {
+                return t.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            }
+            return load().split(separator: "\n").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "-•* ").union(.whitespaces)) }.filter { !$0.isEmpty } }
+        set {
+            guard UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["shotRules"] == nil else { return }
+            save(newValue.joined(separator: "\n"))
+        }
     }
     static var forPrompt: String {
         let rules = list
@@ -114,8 +141,8 @@ enum MyRules {
 
     /// Ready made rules for the Add a rule menu, grouped.
     static let presets: [(String, [String])] = [
-        ("Answers", ["Keep answers short", "Explain step by step", "Explain it like I'm new to it", "Give me the answer first, then the why"]),
-        ("Tone", ["Talk casually, like a friend", "Keep it professional", "Be blunt and direct with me"]),
+        ("Answers", ["Keep answers short", "Explain step by step", "Explain it like I'm new to it", "Give me the answer first, then the why", "Just the answer, no explanation unless I ask"]),
+        ("Tone", ["Talk casually, like a friend", "Keep it professional", "Be blunt and direct with me", "Joke around and tease me a bit"]),
         ("Doing things", ["Always ask before opening apps or pages", "Show me a plan before you start a task", "Never message anyone without showing me first"]),
     ]
 }

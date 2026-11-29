@@ -1000,7 +1000,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         Task { @MainActor in
             guard let transcript = await Namer.transcribe(url) else { return }
             let words = Namer.keywords(from: transcript)
-            log("naming: \(transcript.split(separator: " ").count) words heard, topics \(words)")
+            log("naming: \(transcript.split(separator: " ").count) words heard, \(words.count) topics")  // never the words: the log goes with problem reports
             guard !words.isEmpty else { return }
             let better = Namer.title(context: context.title, keywords: words, app: context.app)
             guard better != Namer.displayTitle(of: url), let renamed = Namer.rename(url, to: better, recordedAt: started) else { return }
@@ -1112,6 +1112,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         return .terminateLater
     }
 }
+
+if CommandLine.arguments.contains("--openrouter") { OpenRouterCheck.run(CommandLine.arguments) }
+// Checks a downloaded tool the way the installer does: `--toolcheck codex|antigravity|grok program`. Runs nothing it checks.
+if let i = CommandLine.arguments.firstIndex(of: "--toolcheck") {
+    // Always exits, so a wrong argument can never fall through into a full Mercury.
+    let a = CommandLine.arguments
+    guard a.count > i + 2, let c = PlanCLI(rawValue: a[i + 1]) else { print("usage: --toolcheck codex|antigravity|grok program"); exit(2) }
+    print("signed \(PlanInstall.signed(URL(fileURLWithPath: a[i + 2]), team: PlanInstall.team(c)))")
+    exit(0)
+}
+
 
 // Top-level code runs on the main thread.
 MainActor.assumeIsolated {

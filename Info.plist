@@ -15,9 +15,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.5.6</string>
+	<string>1.6.0</string>
 	<key>CFBundleVersion</key>
-	<string>19</string>
+	<string>21</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>15.0</string>
 	<key>MercuryReportsEmail</key>
@@ -26,6 +26,12 @@
 	<string>Mercury lists your Chrome tabs to record the one you pick, and, only when you ask Ask Mercury to, opens or drives apps like Mail and Messages.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Mercury shows your camera in a round bubble on top of your screen recording.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Mercury saves your recordings in Mercury Recordings on your Desktop, and Ask Mercury reads files there when you ask it to.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Ask Mercury reads files in your Documents folder only when you ask it to.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Ask Mercury reads files in your Downloads folder only when you ask it to.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>

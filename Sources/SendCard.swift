@@ -11,12 +11,15 @@ enum TypeItIn {
         case sent(String?)
         case needsAccess         // Accessibility not allowed yet
         case noBox(String?)      // nothing editable focused; the text is on the clipboard
+        case refused             // looks like a password, code, card or bank details
+
     }
 
     /// Hands the keyboard back to the app in front, then types `text` into its focused box, pressing Return
     /// after when `send` is on.
     @MainActor
     static func deliver(_ text: String, send: Bool) async -> Outcome {
+
         guard Inserter.trusted else { Inserter.requestTrust(); return .needsAccess }
         for case let p as AssistantPanel in NSApp.windows { p.handBackKeyboard() }
         try? await Task.sleep(nanoseconds: 150_000_000)
@@ -42,6 +45,7 @@ enum TypeItIn {
         switch o {
         case .typed(let app): return "Typed into \(app ?? "your app"). Check it, then press Return to send."
         case .sent(let app): return "Sent in \(app ?? "your app")."
+        case .refused: return "Mercury won't type that: it looks like a password, a login code, or card or bank details. Type it yourself."
         case .needsAccess: return "Allow Mercury in System Settings, Privacy and Security, Accessibility, then press again."
         case .noBox(let app): return "Click the message box in \(app ?? "your app") first, then press again. It's also copied, so ⌘V works."
         }

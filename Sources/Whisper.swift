@@ -396,7 +396,8 @@ final class WhisperServer: @unchecked Sendable {
     }
 
     /// Text for a 16 kHz mono 16-bit recording, or nil (then Apple's text is used).
-    func transcribe(pcm16: Data, prompt: String) async -> String? {
+    /// `wait` is how long to give a server that is still loading the model (a cold start can take 20 s or more).
+    func transcribe(pcm16: Data, prompt: String, wait: TimeInterval = 20) async -> String? {
         guard available, pcm16.count > 16_000 else { return nil }  // under half a second: nothing said
         warmUp()
         defer { scheduleIdleStop() }
@@ -413,8 +414,8 @@ final class WhisperServer: @unchecked Sendable {
         body.append(wav)
         body.append(Data("\r\n--\(boundary)--\r\n".utf8))
 
-        // The server may still be loading the model: try for up to ~20 seconds.
-        let deadline = Date().addingTimeInterval(20)
+        // The server may still be loading the model: keep trying until `wait` runs out.
+        let deadline = Date().addingTimeInterval(wait)
         while Date() < deadline {
             var req = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/\(secret)/inference")!)
             req.httpMethod = "POST"
@@ -433,6 +434,13 @@ final class WhisperServer: @unchecked Sendable {
         }
         log("whisper: voice server didn't answer in time")
         return nil
+    }
+
+    /// Keeps the model loaded a while longer (Mercury Link calls this while the phone is online, so a spoken
+    /// request from the phone never waits for a cold start).
+    func keepWarm() {
+        warmUp()
+        scheduleIdleStop()
     }
 
     /// Frees the memory after 30 minutes without voice.

@@ -37,6 +37,7 @@ struct RichAnswer: View {
             ForEach(Array(Self.blocks(text).enumerated()), id: \.offset) { _, b in
                 switch b {
                 case .prose(let s):
+
                     Text(Self.inline(s)).font(.system(size: size)).lineSpacing(2)
                         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                         .tint(Color(red: 0.55, green: 0.75, blue: 1))
@@ -74,7 +75,19 @@ struct RichAnswer: View {
         }
     }
 
+    /// Parsed answers, remembered. While an answer streams in, the whole chat redraws on every word; without this
+    /// each redraw parsed every earlier answer again, so long chats got slower and slower.
+    private static let parsed: NSCache<NSString, ParsedBlocks> = { let c = NSCache<NSString, ParsedBlocks>(); c.countLimit = 400; return c }()
+    private final class ParsedBlocks { let blocks: [Block]; init(_ b: [Block]) { blocks = b } }
+
     static func blocks(_ s: String) -> [Block] {
+        if let hit = parsed.object(forKey: s as NSString) { return hit.blocks }
+        let out = parse(s)
+        parsed.setObject(ParsedBlocks(out), forKey: s as NSString)
+        return out
+    }
+
+    private static func parse(_ s: String) -> [Block] {
         var out: [Block] = []
         var prose: [String] = []
         var code: [String]? = nil

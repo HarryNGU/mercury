@@ -11,8 +11,8 @@ enum AIService: String, CaseIterable, Identifiable {
     case claude, chatgpt, gemini, free, grok, openrouter, ollama, custom
     var id: String { rawValue }
 
-    static let main: [AIService] = [.claude, .chatgpt, .gemini, .free]
-    static let others: [AIService] = [.grok, .openrouter, .ollama, .custom]
+    static let main: [AIService] = [.claude, .chatgpt, .gemini, .grok, .free]
+    static let others: [AIService] = [.openrouter, .ollama, .custom]
 
     var name: String {
         switch self {
@@ -30,10 +30,10 @@ enum AIService: String, CaseIterable, Identifiable {
     var blurb: String {
         switch self {
         case .claude: "Pro or Max plan"
-        case .chatgpt: "OpenAI key"
-        case .gemini: "Free Google key"
+        case .chatgpt: "Plus or key"
+        case .gemini: "Google or key"
         case .free: "No account"
-        case .grok: "xAI key"
+        case .grok: "SuperGrok or key"
         case .openrouter: "Many models, one key"
         case .ollama: "Runs on this Mac"
         case .custom: "Works like OpenAI"
@@ -127,6 +127,9 @@ extension Settings {
             if let s = AIService(rawValue: d.string(forKey: "aiService") ?? "") { return s }
             switch assistantBrain {
             case .claudeCode, .api: return .claude
+            case .codex: return .chatgpt
+            case .antigravity: return .gemini
+            case .grokPlan: return .grok
             case .free: return .free
             case .openai:
                 let b = (d.string(forKey: "openAIBaseURL") ?? "").lowercased()
@@ -142,19 +145,22 @@ extension Settings {
     }
 
     /// Makes Mercury answer with `service`. Claude uses Claude Code unless `anthropicKey` is on.
-    static func use(_ service: AIService, anthropicKey: Bool = false, customBase: String? = nil, model: String? = nil) {
+    static func use(_ service: AIService, anthropicKey: Bool = false, plan: Bool = false, customBase: String? = nil, model: String? = nil) {
         // Offscreen test pictures never change your real settings.
         if CommandLine.arguments.contains(where: { $0.hasPrefix("--") && $0.hasSuffix("shot") }) { log("brain: test, not saving \(service.rawValue)"); return }
         aiService = service
         switch service {
         case .claude: assistantBrain = anthropicKey ? .api : .claudeCode
         case .free: assistantBrain = .free
+        case .chatgpt where plan: assistantBrain = .codex
+        case .gemini where plan: assistantBrain = .antigravity
+        case .grok where plan: assistantBrain = .grokPlan
         default:
             assistantBrain = .openai
             openAIBaseURL = service == .custom ? (customBase ?? openAIBaseURL) : service.base
             if let model { openAIModel = model } else if service != .custom { openAIModel = service.defaultModel }
         }
-        log("brain: using \(service.rawValue)\(anthropicKey ? " key" : "")")
+        log("brain: using \(service.rawValue)\(anthropicKey ? " key" : "")\(plan ? " plan" : "")")
     }
 }
 
@@ -214,6 +220,9 @@ struct BrainSetup: View {
     @State private var connected: AIService?
     @State private var claude = ClaudeState.checking
     @State private var watchingSignIn = false
+    /// Codex being fetched by Mercury itself: nil when idle, 0...1 while downloading.
+    @State private var toolProgress: Double?
+    @State private var signInLink: URL?
     @State private var anthropicKey = false
     @State private var key = ""
     @State private var customBase = ""
@@ -223,6 +232,27 @@ struct BrainSetup: View {
     @State private var message: String?
     @State private var note: String?
     @State private var replacing = false
+    /// ChatGPT and Gemini: use the plan you pay for (through OpenAI's or Google's own tool) instead of a key.
+    @State private var usePlan = true
+    @State private var plan = PlanState.checking
+
+    enum PlanState { case checking, missing, signedOut, ready }
+
+    private func cli(_ s: AIService) -> PlanCLI? {
+        switch s { case .chatgpt: .codex; case .gemini: .antigravity; case .grok: .grok; default: nil }
+    }
+    private var onPlan: Bool { [.codex, .antigravity, .grokPlan].contains(Settings.assistantBrain) }
+    /// "My ChatGPT plan" and the like: what the plan pill says.
+    private func planPill(_ s: AIService) -> String {
+        switch s { case .chatgpt: "My ChatGPT plan"; case .gemini: "My Google account"; default: "My SuperGrok plan" }
+    }
+    private func planWhat(_ s: AIService) -> String {
+        switch s {
+        case .chatgpt: "your ChatGPT Plus or Pro plan"
+        case .gemini: "your Google account, including Google's free plan,"
+        default: "your SuperGrok or X Premium+ plan"
+        }
+    }
 
     enum ClaudeState { case checking, signedIn, signedOut, missing }
 
@@ -287,7 +317,7 @@ struct BrainSetup: View {
                     }
                 }
                 Text("Other").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(ink)
-                Text("Grok, Ollama…").font(.system(size: 11.5)).foregroundStyle(sub).lineLimit(1)
+                Text("OpenRouter…").font(.system(size: 11.5)).foregroundStyle(sub).lineLimit(1)
             }
             .frame(maxWidth: .infinity).padding(.vertical, 14)
             .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(on ? Theme.accent.opacity(dark ? 0.22 : 0.12) : panel))
@@ -309,6 +339,9 @@ struct BrainSetup: View {
         case .gemini:
             logo(BrandLogo.gemini, AnyShapeStyle(LinearGradient(colors: [Color(red: 0.28, green: 0.59, blue: 0.89), Color(red: 0.57, green: 0.47, blue: 0.78), Color(red: 0.79, green: 0.40, blue: 0.45)],
                                                               startPoint: .bottomLeading, endPoint: .topTrailing)))
+        case .grok:
+            // No official Grok mark in Simple Icons yet, so a plain wordmark rather than a guessed logo.
+            Text("xAI").font(.system(size: 19, weight: .heavy)).foregroundStyle(ink).minimumScaleFactor(0.6)
         default:
             EmptyView()
         }
@@ -329,6 +362,13 @@ struct BrainSetup: View {
                 case .claude: claudeSteps
                 case .free: EmptyView()
                 case .ollama: ollamaSteps
+                case .chatgpt, .gemini, .grok:
+                    HStack(spacing: 8) {
+                        pill(planPill(s), on: usePlan) { usePlan = true; message = nil; note = nil; checkPlan(s) }
+                        pill(s == .gemini ? "A free API key" : "An API key", on: !usePlan) { usePlan = false; message = nil; note = nil }
+                        Spacer(minLength: 0)
+                    }
+                    if usePlan, let c = cli(s) { planSteps(s, c) } else { keySteps(s) }
                 default: keySteps(s)
                 }
             }
@@ -348,16 +388,20 @@ struct BrainSetup: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 17)).foregroundStyle(.white, .green)
-                Text("Connected to \(s == .claude && Settings.assistantBrain == .api ? "Claude with your key" : s.name)")
+                Text(onPlan && cli(s) != nil ? "Connected to \(planPill(s).replacingOccurrences(of: "My ", with: "your "))"
+                     : "Connected to \(s == .claude && Settings.assistantBrain == .api ? "Claude with your key" : s.name)")
                     .font(.system(size: 14.5, weight: .semibold)).foregroundStyle(ink)
             }
             Text(connectedText(s)).font(.system(size: 12.5)).foregroundStyle(sub).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 if let onContinue { button("Continue", primary: true) { onContinue() } }
-                if s.keyAccount != nil || (s == .claude && Settings.assistantBrain == .api) {
+                if onPlan && cli(s) != nil {
+                    button("Use an API key instead", primary: false) { usePlan = false; replacing = true; key = ""; message = nil; note = nil }
+                } else if s.keyAccount != nil || (s == .claude && Settings.assistantBrain == .api) {
                     button("Use a different key", primary: false) { replacing = true; key = ""; message = nil; note = nil }
+                    if cli(s) != nil { button("Use my plan instead", primary: false) { usePlan = true; replacing = true; message = nil; note = nil; checkPlan(s) } }
                 }
-                if s != .free && s != .claude { modelLink(s) }
+                if s != .free && s != .claude && !(onPlan && cli(s) != nil) { modelLink(s) }
             }
         }
     }
@@ -367,6 +411,8 @@ struct BrainSetup: View {
         case .claude where Settings.assistantBrain == .api: "I answer and look at your screen when you ask. Doing things on your Mac needs Claude Code."
         case .claude: "I'll know your notes and the apps you connected to Claude, and I can do things for you, always with your OK."
         case .free: "40 messages a day on this Mac, no account. I answer and look at your screen when you ask. Doing things on your Mac needs Claude."
+        case .chatgpt where onPlan, .gemini where onPlan, .grok where onPlan:
+            "I use the plan you already have, through \(cli(s).map { "\($0.maker)'s \($0.toolName)" } ?? "its own") tool, so there's no key and no extra cost. I answer and look at your screen when you ask. Doing things on your Mac needs Claude."
         default: "Your key is saved in your Mac's Keychain. I answer and look at your screen when you ask. Doing things on your Mac needs Claude."
         }
     }
@@ -413,6 +459,43 @@ struct BrainSetup: View {
             if claude != .checking && claude != .signedIn {
                 linkButton("Have an Anthropic API key instead?") { anthropicKey = true; message = nil; note = nil }
             }
+        }
+    }
+
+    @ViewBuilder private func planSteps(_ s: AIService, _ c: PlanCLI) -> some View {
+        switch plan {
+        case .checking:
+            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Looking for \(c.toolName) on this Mac…").foregroundStyle(sub) }
+                .font(.system(size: 13))
+        case .missing:
+            Text("No key needed: I can use \(planWhat(s)) through \(c.toolName), \(c.maker)'s free tool for it. I'll set it up for you.")
+                .font(.system(size: 13)).foregroundStyle(ink).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                if let f = toolProgress {
+                    ProgressView(value: f).frame(width: 180)
+                    Text(f < 1 ? "Getting \(c.toolName) from \(c.maker)… \(Int(f * 100))%" : "Checking \(c.maker)'s signature…")
+                        .font(.system(size: 12.5)).foregroundStyle(sub)
+                } else {
+                    button("Set up \(s.name)", primary: true) { installTool(s, c) }
+                }
+            }
+            Text("About \(PlanInstall.sizeMB(c)) MB, straight from \(c.maker). I only keep it if it's signed by \(c.maker).")
+                .font(.system(size: 12.5)).foregroundStyle(sub).fixedSize(horizontal: false, vertical: true)
+        case .signedOut, .ready:
+            step(1, "Sign in with your \(c.planName) account")
+            Text(c.hasLoginCommand ? "Your browser opens on \(c.maker)'s page. Sign in there and I'll connect by myself."
+                                   : "A Terminal window opens with Google's tool. Choose to sign in with Google, finish in your browser, then come back and press Connect.")
+                .font(.system(size: 12.5)).foregroundStyle(sub).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                button("Sign in with \(c.planName)", primary: plan == .signedOut) { signIn(s, c) }
+                if watchingSignIn {
+                    ProgressView().controlSize(.small)
+                    Text("Waiting for you to finish in the browser…").font(.system(size: 12.5)).foregroundStyle(sub)
+                    if let link = signInLink { button("Open the page again", primary: false) { NSWorkspace.shared.open(link) } }
+                }
+            }
+            step(2, "Connect")
+            button(checking ? "Checking…" : "Connect", primary: true) { connectPlan(s, c) }.disabled(checking).opacity(checking ? 0.5 : 1)
         }
     }
 
@@ -525,6 +608,7 @@ struct BrainSetup: View {
         if let raw = Settings.d.string(forKey: "setupPick"), let s = AIService(rawValue: raw) {
             picked = s; showOthers = AIService.others.contains(s)
             if s == .claude { claude = ClaudeState(rawValue: Settings.d.string(forKey: "setupClaude") ?? "") ?? .missing }
+            if cli(s) != nil { usePlan = Settings.d.string(forKey: "setupKey") == nil; checkPlan(s) }
             return
         }
         if onContinue == nil || Settings.d.string(forKey: "aiService") != nil {
@@ -544,6 +628,11 @@ struct BrainSetup: View {
         case .claude: if !anthropicKey { checkClaude() }
         default:
             // A key for it is already saved: use it straight away.
+            if let c = cli(s) {
+                if Settings.assistantBrain == c.brain { connected = s; usePlan = true; return }
+                usePlan = !(s.keyAccount.map { Keychain.hasKey(account: $0) } ?? false)
+                if usePlan { checkPlan(s); _ = c; return }
+            }
             if let acct = s.keyAccount, s != .custom, Keychain.hasKey(account: acct) { Settings.use(s); connected = s }
         }
     }
@@ -593,6 +682,85 @@ struct BrainSetup: View {
         }
     }
 
+    /// Finds the ChatGPT or Google tool and, for Codex, whether you're signed in. Antigravity has no status
+    /// check, so it's tested when you press Connect.
+    private func checkPlan(_ s: AIService) {
+        guard let c = cli(s) else { return }
+        if let raw = Settings.d.string(forKey: "setupPlan"), let forced = PlanState(raw) { plan = forced; return }   // test pictures
+        plan = .checking
+        Task { @MainActor in
+            if c.binary == nil { plan = .missing; watchForPlanInstall(s); return }
+            let signed = c.hasLoginCommand ? await c.signedIn() : true
+            plan = signed ? .ready : .signedOut
+            if c.hasLoginCommand && plan == .ready { connectPlan(s, c) }
+        }
+    }
+
+    private func watchForPlanInstall(_ s: AIService) {
+        guard let c = cli(s), !watchingSignIn else { return }
+        watchingSignIn = true
+        Task { @MainActor in
+            for _ in 0..<200 {
+                try? await Task.sleep(for: .seconds(3))
+                if picked != s || !usePlan { break }
+                if plan != .missing { return }   // set up some other way; leave the sign in spinner alone
+                if c.binary != nil && toolProgress == nil { watchingSignIn = false; checkPlan(s); return }
+            }
+            watchingSignIn = false
+        }
+    }
+
+    /// Fetches the maker's tool into Mercury's folder, checked against their checksum and signature, then signs in.
+    private func installTool(_ s: AIService, _ c: PlanCLI) {
+        guard toolProgress == nil else { return }
+        message = nil; note = nil; toolProgress = 0
+        Task { @MainActor in
+            do {
+                try await PlanInstall.install(c) { toolProgress = $0 }
+                toolProgress = nil
+                plan = .signedOut
+                signIn(s, c)
+            } catch {
+                toolProgress = nil
+                message = error.localizedDescription
+            }
+        }
+    }
+
+    /// Codex and Grok sign in from Mercury, no Terminal: their own login opens the browser. Antigravity has no
+    /// login command, so it opens in Terminal once and you press Connect after.
+    private func signIn(_ s: AIService, _ c: PlanCLI) {
+        signInLink = nil
+        guard c.hasLoginCommand else { c.openSignIn(); return }
+        if !PlanInstall.startLogin(c, onLink: { signInLink = $0 }) { c.openSignIn() }
+        watchPlanSignIn(s)
+    }
+
+    private func watchPlanSignIn(_ s: AIService) {
+        guard let c = cli(s) else { return }
+        watchingSignIn = true
+        Task { @MainActor in
+            for _ in 0..<100 {
+                try? await Task.sleep(for: .seconds(3))
+                if picked != s || !usePlan { break }
+                if await c.signedIn() { watchingSignIn = false; connectPlan(s, c); return }
+            }
+            watchingSignIn = false
+        }
+    }
+
+    private func connectPlan(_ s: AIService, _ c: PlanCLI) {
+        message = nil; note = nil; checking = true
+        Task { @MainActor in
+            let ok = await c.signedIn()
+            checking = false
+            guard ok else { plan = .signedOut; message = "You're not signed in to \(c.planName) yet. Press Sign in with \(c.planName) first."; return }
+            Settings.use(s, plan: true)
+            plan = .ready; replacing = false; connected = s
+            Sounds.tour(.granted)
+        }
+    }
+
     private func connect(_ chosen: AIService) {
         var s = chosen
         let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -603,6 +771,7 @@ struct BrainSetup: View {
             s = spotted
             picked = s; showOthers = AIService.others.contains(s)
             if s == .claude { anthropicKey = true }
+            usePlan = false   // the key is being used, so stay on the key steps rather than the plan steps
         }
         if s == .custom && Settings.looksLikeKey(customBase) {
             message = "That's a key, not an address. Put the key in box 2, and the service's web address in box 1."
@@ -622,6 +791,12 @@ struct BrainSetup: View {
             key = ""; replacing = false; connected = s
             Sounds.tour(.granted)
         }
+    }
+}
+
+extension BrainSetup.PlanState {
+    init?(_ raw: String) {
+        switch raw { case "missing": self = .missing; case "signedOut": self = .signedOut; case "ready": self = .ready; default: return nil }
     }
 }
 

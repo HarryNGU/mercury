@@ -41,6 +41,7 @@ echo "Logic checks"
 "$BIN" --unittests | sed 's/^/  /'
 (( ${pipestatus[1]} == 0 )) || FAILED=1
 
+
 echo "Offscreen hooks (pictures in $OUT)"
 VIDEO=$OUT/clip.mp4
 command -v ffmpeg > /dev/null && ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=30 -t 2 -pix_fmt yuv420p "$VIDEO"

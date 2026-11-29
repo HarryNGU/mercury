@@ -35,6 +35,7 @@ struct ChatRecord: Codable, Identifiable, Equatable {
         var replyTo: ChatReply? = nil
         /// The messages this one answers, when you replied to several at once (each with its own question).
         var replies: [ChatReply]? = nil
+        var figures: String? = nil
     }
 
     var id = UUID()
@@ -73,10 +74,23 @@ enum ChatStore {
         let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
-        return files.filter { $0.pathExtension == "json" }
-            .compactMap { try? dec.decode(ChatRecord.self, from: Data(contentsOf: $0)) }
-            .sorted { $0.updated > $1.updated }
+        // Each file is read and decoded once, then again only when it changes. The chat list asks for this on
+        // every redraw, and with many saved chats decoding them all each time made Mercury lag.
+        lock.lock(); defer { lock.unlock() }
+        var seen: Set<String> = []
+        var out: [ChatRecord] = []
+        for f in files where f.pathExtension == "json" {
+            let stamp = (try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            seen.insert(f.path)
+            if let hit = cache[f.path], hit.stamp == stamp { out.append(hit.record); continue }
+            guard let r = try? dec.decode(ChatRecord.self, from: Data(contentsOf: f)) else { continue }
+            cache[f.path] = (stamp, r); out.append(r)
+        }
+        for k in cache.keys where !seen.contains(k) { cache[k] = nil }
+        return out.sorted { $0.updated > $1.updated }
     }
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var cache: [String: (stamp: Date, record: ChatRecord)] = [:]
 
     static func save(_ c: ChatRecord) {
         guard Settings.chatKeepDays != 0, !c.turns.isEmpty else { return }
@@ -103,5 +117,6 @@ enum ChatStore {
         let cutoff = Date().addingTimeInterval(-Double(days) * 86_400)
         for c in all() where c.updated < cutoff { delete(c.id) }
         LocalPicture.prune(olderThan: cutoff)
+
     }
 }

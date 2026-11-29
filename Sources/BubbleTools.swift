@@ -4,6 +4,7 @@
 // prepare_message opens a chat in Messenger, Instagram, WhatsApp or Messages and puts the message
 // in the box, but never sends it: you read it and press Enter yourself. Mercury keeps no
 // passwords or tokens for these apps; it uses the browser and apps you're already signed in to.
+//
 
 import AppKit
 import ApplicationServices
@@ -18,6 +19,13 @@ final class BubbleToolServer: @unchecked Sendable {
     private let token = UUID().uuidString + UUID().uuidString
     private let queue = DispatchQueue(label: "bubble.tools")
 
+    /// Compares secrets without leaking, through timing, how much of a guess was right.
+    static func sameSecret(_ a: String, _ b: String) -> Bool {
+        let x = Array(a.utf8), y = Array(b.utf8)
+        guard x.count == y.count else { return false }
+        return zip(x, y).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) } == 0
+    }
+
     /// For Claude Code's --mcp-config. nil until the server is listening.
     var mcpConfig: String? {
         guard port > 0 else { return nil }
@@ -26,6 +34,20 @@ final class BubbleToolServer: @unchecked Sendable {
             "headers": ["Authorization": "Bearer \(token)"],
         ]]]
         return (try? JSONSerialization.data(withJSONObject: cfg)).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    /// The same settings in a file only this user account can read, for Claude Code's --mcp-config. Passing the
+    /// secret on the command line would let any account on the Mac read it with `ps` and use Mercury's tools.
+    var mcpConfigFile: String? {
+        guard let cfg = mcpConfig else { return nil }
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Bubble/Private", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+        let file = dir.appendingPathComponent("mercury-tools.json")
+        FileManager.default.createFile(atPath: file.path, contents: Data(cfg.utf8), attributes: [.posixPermissions: 0o600])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        return file.path
     }
 
     func start() {
@@ -96,7 +118,7 @@ final class BubbleToolServer: @unchecked Sendable {
 
     private func respond(_ c: NWConnection, _ r: Request) {
         // Only Claude Code, started by Mercury, knows the secret.
-        guard r.headers["authorization"] == "Bearer \(token)" else { send(c, status: "401 Unauthorized", json: nil); return }
+        guard Self.sameSecret(r.headers["authorization"] ?? "", "Bearer \(token)") else { send(c, status: "401 Unauthorized", json: nil); return }
         guard r.method == "POST" else { send(c, status: "405 Method Not Allowed", json: nil); return }
         guard let msg = (try? JSONSerialization.jsonObject(with: r.body)) as? [String: Any], let method = msg["method"] as? String else {
             send(c, status: "400 Bad Request", json: nil); return
@@ -119,8 +141,8 @@ final class BubbleToolServer: @unchecked Sendable {
             let name = params["name"] as? String ?? ""
             let args = params["arguments"] as? [String: Any] ?? [:]
             Task { @MainActor in
-                let (text, isError) = await BubbleTools.call(name, args)
-                reply(["content": [["type": "text", "text": text]], "isError": isError])
+                let (content, isError) = await BubbleTools.content(name, args)
+                reply(["content": content, "isError": isError])
             }
         case "ping":
             reply([:] as [String: Any])
@@ -130,7 +152,13 @@ final class BubbleToolServer: @unchecked Sendable {
         }
     }
 
-    private static let tools: [[String: Any]] = [[
+    private static let tools: [[String: Any]] = {
+        var t: [[String: Any]] = [prepareMessageTool]
+        return t
+    }()
+
+
+    private static let prepareMessageTool: [String: Any] = [
         "name": "prepare_message",
         "description": """
         Opens a chat with someone in Messenger, Instagram, WhatsApp or Apple Messages on the user's Mac and puts \
@@ -148,11 +176,18 @@ final class BubbleToolServer: @unchecked Sendable {
             ],
             "required": ["app", "to", "text"],
         ] as [String: Any],
-    ]]
+    ]
 }
 
 @MainActor
 enum BubbleTools {
+    /// A tool's reply as MCP content.
+
+    static func content(_ name: String, _ args: [String: Any]) async -> ([[String: Any]], Bool) {
+        let (text, isError) = await call(name, args)
+        return ([["type": "text", "text": text]], isError)
+    }
+
     static func call(_ name: String, _ args: [String: Any]) async -> (String, Bool) {
         switch name {
         case "prepare_message":
@@ -162,7 +197,8 @@ enum BubbleTools {
         }
     }
 
-    static func prepareMessage(app: String, to rawTo: String, text: String) async -> (String, Bool) {
+    static func prepareMessage(app: String, to rawTo: String, text brainText: String) async -> (String, Bool) {
+        let text = brainText
         let to = rawTo.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "@"))
         guard !to.isEmpty, !text.isEmpty else { return ("Need both who to message and what to say.", true) }
         let q = text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""

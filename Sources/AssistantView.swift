@@ -467,7 +467,8 @@ struct AssistantView: View {
             if !model.exchanges.isEmpty || model.error != nil {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 14) {
+                        // Lazy: only the messages on screen are built, so a long chat stays as quick as a new one.
+                        LazyVStack(alignment: .leading, spacing: 14) {
                             ForEach(model.exchanges) { ex in exchange(ex).id(ex.id) }
                             if let a = model.approval { ChatRow(mine: false, style: style) { approvalCard(a) } }
                             if let e = model.error {
@@ -663,6 +664,7 @@ struct AssistantView: View {
                         reactions: ex.reactions[i] ?? [], onReact: { model.toggleReaction($0, exchange: ex.id, part: i) },
                         onReply: { model.reply(to: part, exchange: ex.id, part: i) }) {
                     RichAnswer(text: part, size: style.textSize)
+
                 }
                 .background(flashBack(rowID(ex.id, i)))
                 .id(rowID(ex.id, i))

@@ -42,7 +42,11 @@ rm $OUT/Mercury-arm64 $OUT/Mercury-x86_64
 LOCAL=$(security find-identity -p codesigning | awk '/"Bubble Local Signing"/ {print $2; exit}')
 SIGNER=${DEVELOPER_ID:-${LOCAL:--}}
 [[ -z ${DEVELOPER_ID:-} ]] && echo "note: no DEVELOPER_ID, so macOS will ask friends to click Open Anyway the first time"
-if [[ -d $APP/Contents/Helpers/whisper ]]; then for f in $APP/Contents/Helpers/whisper/*; do codesign --force --sign "$SIGNER" "$f"; done; fi
+# Apple's notary requires every executable and library inside to be signed with the hardened runtime and a
+# secure timestamp, not just the app.
+HELPER=(--force --options runtime)
+[[ -n ${DEVELOPER_ID:-} ]] && HELPER+=(--timestamp)
+if [[ -d $APP/Contents/Helpers/whisper ]]; then for f in $APP/Contents/Helpers/whisper/*; do codesign "${HELPER[@]}" --sign "$SIGNER" "$f"; done; fi
 SIGN=(--force --options runtime --entitlements tools/Bubble.entitlements)
 if [[ -n ${DEVELOPER_ID:-} ]]; then
   codesign "${SIGN[@]}" --timestamp --sign "$DEVELOPER_ID" $APP

@@ -232,8 +232,11 @@ enum StudioTests {
         if let i = args.firstIndex(of: "--mainshot"), i + 1 < args.count {
             // The main window offscreen, in the theme passed as -windowTheme (light or dark) and the page passed
             // as -page. Both come from the command line only, so the real settings are never changed.
-            let host = NSHostingView(rootView: MainView(model: UIModel(), dictation: DictationModel()).frame(width: 1100, height: 740))
-            let w = NSWindow(contentRect: NSRect(x: -30000, y: -30000, width: 1100, height: 740), styleMask: [.borderless], backing: .buffered, defer: false)
+            // -shotWidth and -shotHeight (command line only) make the window bigger, to see a whole long page.
+            let sw = UserDefaults.standard.double(forKey: "shotWidth"), sh = UserDefaults.standard.double(forKey: "shotHeight")
+            let width = sw > 0 ? sw : 1100, height = sh > 0 ? sh : 740
+            let host = NSHostingView(rootView: MainView(model: UIModel(), dictation: DictationModel()).frame(width: width, height: height))
+            let w = NSWindow(contentRect: NSRect(x: -30000, y: -30000, width: width, height: height), styleMask: [.borderless], backing: .buffered, defer: false)
             w.appearance = NSAppearance(named: UserDefaults.standard.string(forKey: "windowTheme") == "dark" ? .darkAqua : .aqua)
             w.contentView = host
             w.orderBack(nil)
@@ -406,6 +409,20 @@ enum StudioTests {
                 do { try await OpenAIClient.ask("hi", history: [], screenshot: nil, transcript: "") { _ in } ; log("brainstest: openai answered") }
                 catch { log("brainstest: openai without key says: \(error.localizedDescription)") }
                 if saved == nil { Settings.d.removeObject(forKey: "openAIBaseURL") }
+                NSApp.terminate(nil)
+            }
+            return true
+        }
+        if args.contains("--plantest") {
+            // Asks the ChatGPT or Google plan brain through a stand in tool (-planBinarycodex PATH). Touches no settings.
+            let which: PlanCLI = args.contains("-planBinaryantigravity") ? .antigravity : .codex
+            Task { @MainActor in
+                var reply = ""
+                do {
+                    try await PlanBrain.ask(which, question: "hi", history: [AssistantClient.Turn(question: "earlier", answer: "before")],
+                                            screenshot: Data([0xFF, 0xD8, 0xFF]), transcript: "") { reply += $0 }
+                    log("plantest: \(which.rawValue) replied \"\(reply)\", signed in \(await which.signedIn())")
+                } catch { log("plantest: \(which.rawValue) failed: \(error.localizedDescription)") }
                 NSApp.terminate(nil)
             }
             return true

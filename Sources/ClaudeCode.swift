@@ -117,9 +117,11 @@ final class ClaudeCodeSession: @unchecked Sendable {
 
     /// Mercury's safety floor first, then how it works, then the user's own choices (hands on level, languages, rules).
     static var overlayPrompt: String {
-        [SafetyFloor.text, overlayText, pictureRules, actionRules, HandsOn.current.prompt, Behaviour.personal]
+        [SafetyFloor.text, GettingItDone.text, overlayText, pictureRules, actionRules, HandsOn.current.prompt, Behaviour.personal]
             .filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
+
+    private static let handsRule = "To open an app or a web page, use the open command."
 
     private static let actionRules = """
     Doing things: when the user asks you to do something ("email Alex this", "find me…", "book…"), do it with \
@@ -127,7 +129,9 @@ final class ClaudeCodeSession: @unchecked Sendable {
     messages, posts, invites): prepare it first, show exactly what will be sent and to whom, and end with a short \
     question like "Send it?". Only send after they say yes; Mercury also shows them an approval card. If they ask \
     to attach or upload what's on their screen, use the screenshot file path given in their message. On a Mac \
-    you can use AppleScript (osascript) for Mail, Calendar, Reminders, Notes and opening apps or links.
+    you can use AppleScript (osascript) for Mail, Calendar, Reminders, Notes and Contacts. \(handsRule) \
+    Mercury never types passwords, login codes, card or bank details, \
+    and never presses pay, buy or transfer buttons: get things ready and tell the user to finish those steps.
 
     Drawing: when a picture you make would help (a diagram, a 3D shape, a graph, a chart), draw it as an SVG \
     file with the Write tool, saved in \(LocalPicture.drawings.path)/ with a short name, then show it in your \
@@ -197,8 +201,9 @@ final class ClaudeCodeSession: @unchecked Sendable {
             args += ["--strict-mcp-config"]  // a video job needs no connected apps, which keeps it lean
         } else {
             startedWithout = Connectors.leftOut
-            if let cfg = BubbleToolServer.shared.mcpConfig { args += ["--mcp-config", cfg] }  // Mercury's own tools
+            if let cfg = BubbleToolServer.shared.mcpConfigFile { args += ["--mcp-config", cfg] }  // Mercury's own tools
         }
+        p.executableURL = bin
         p.arguments = args
         p.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser  // where your memory lives
         var env = ProcessInfo.processInfo.environment
@@ -277,6 +282,7 @@ final class ClaudeCodeSession: @unchecked Sendable {
             : ["behavior": "deny", "message": "The user said no to this action. Don't try it again; tell them what you would have done instead."]
         send(["type": "control_response", "response": ["subtype": "success", "request_id": a.id, "response": response]])
     }
+
 
     private func send(_ obj: [String: Any]) {
         guard let h = stdin, var d = try? JSONSerialization.data(withJSONObject: obj) else { log("claude code: nothing to send to"); return }
@@ -395,6 +401,7 @@ final class ClaudeCodeSession: @unchecked Sendable {
         if ["Read", "Glob", "Grep", "WebSearch", "WebFetch", "TodoWrite", "ToolSearch", "ListMcpResourcesTool", "ReadMcpResourceTool"].contains(tool) { return true }
         // Mercury's prepare_message only fills in the box; you still press send.
         if tool == "mcp__bubble__prepare_message" { return true }
+
         guard tool.hasPrefix("mcp__") else { return false }
         let action = tool.components(separatedBy: "__").last?.lowercased() ?? tool.lowercased()
         // A draft isn't sent; sending it later still asks.
@@ -417,6 +424,7 @@ final class ClaudeCodeSession: @unchecked Sendable {
 
     static func describe(_ tool: String, _ input: [String: Any]) -> String {
         if tool == "Bash" { return input["command"] as? String ?? "" }
+
         if let path = input["file_path"] as? String { return path.replacingOccurrences(of: NSHomeDirectory(), with: "~") }
         let pairs = input.prefix(4).map { k, v in "\(k): \(String(describing: v).prefix(120))" }
         return pairs.joined(separator: "\n")

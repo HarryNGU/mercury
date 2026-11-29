@@ -208,6 +208,15 @@ enum Keychain {
     /// Other services' keys, kept the same way.
     static let openAIAccount = "openai-api-key"
 
+    /// The key and the Keychain's answer, so a caller can tell "not there" from "the person cancelled a prompt".
+    nonisolated static func lookup(account other: String) -> (String?, OSStatus) {
+        var item: CFTypeRef?
+        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                kSecAttrAccount as String: other, kSecReturnData as String: true]
+        let status = SecItemCopyMatching(q as CFDictionary, &item)
+        return (status == errSecSuccess ? (item as? Data).flatMap { String(data: $0, encoding: .utf8) } : nil, status)
+    }
+
     static func key(account other: String) -> String? {
         var item: CFTypeRef?
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
@@ -223,7 +232,7 @@ enum Keychain {
         guard let key, !key.isEmpty else { return }
         var add = base
         add[kSecValueData as String] = Data(key.utf8)
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly  // never carried to another Mac in a backup
         SecItemAdd(add as CFDictionary, nil)
     }
 
@@ -246,7 +255,7 @@ enum Keychain {
         guard let key, !key.isEmpty else { return }
         var add = base
         add[kSecValueData as String] = Data(key.utf8)
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly  // never carried to another Mac in a backup
         SecItemAdd(add as CFDictionary, nil)
     }
 }
