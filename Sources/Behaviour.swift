@@ -71,7 +71,7 @@ enum HandsOn: String, CaseIterable, Identifiable {
 
     static var current: HandsOn { HandsOn(rawValue: Settings.d.string(forKey: "handsOn") ?? "") ?? .balanced }
 
-    static let driveRoute = "another connected app, a web search or a command"
+    static let driveRoute = "driving the app on screen with Mercury's mac_screen, mac_tap, mac_type and mac_keys tools, and check the result with mac_screen"
 
     static let findingAWay = """
     Finding a way: don't answer "I can't" or hand a step back to the user when you could do it yourself. If the \

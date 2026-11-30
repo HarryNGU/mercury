@@ -347,20 +347,33 @@ final class AssistantModel: ObservableObject {
                 var step = 0, said = 0
                 while !self.testing, step < MacCommands.maxSteps, index < self.exchanges.count {
                     let fresh = String(self.exchanges[index].answer.dropFirst(said))
-                    guard let cmd = MacCommands.command(in: fresh) else { break }
+                    let hands = MacCommands.handsCall(in: fresh)
+                    let cmd = hands == nil ? MacCommands.command(in: fresh) : nil
+                    guard hands != nil || cmd != nil else { break }
                     step += 1
-                    let decision = MacCommands.decide(cmd, mode: HandsOn.current)
+                    let tool = hands.map { "mcp__bubble__" + $0.name } ?? "Bash"
+                    let input = hands?.args ?? ["command": cmd ?? ""]
+                    let decision = hands.map { MacCommands.decideHands($0.name, $0.args, mode: HandsOn.current) } ?? MacCommands.decide(cmd ?? "", mode: HandsOn.current)
                     if decision == .never { break }
-                    let ok = decision == .run ? true : await self.askToRun(cmd)
+                    let ok = decision == .run ? true : await self.askToRun(tool: tool, input: input)
                     try Task.checkCancellation()
-                    self.exchanges[index].activity = ok ? "Running it…" : nil
-                    let result = ok ? await MacCommands.run(cmd) : nil
-                    let report = MacCommands.report(cmd, status: result?.status, output: result?.output ?? "")
+                    self.exchanges[index].activity = ok ? (hands == nil ? "Running it…" : "Working on your Mac…") : nil
+                    var report = MacCommands.report(cmd ?? "", status: nil, output: "")
+                    var picture: Data?
+                    if ok, let hands {
+                        let (content, isError) = await BubbleTools.content(hands.name, hands.args)
+                        let text = content.compactMap { $0["text"] as? String }.joined(separator: "\n")
+                        picture = content.first { $0["type"] as? String == "image" }.flatMap { ($0["data"] as? String).flatMap { Data(base64Encoded: $0) } }
+                        report = "(Mercury did \(hands.name)\(isError ? ", which didn't work" : ""):\n\(text)\n)\nCarry on with the task, or tell me in a few words that it's done."
+                    } else if ok, let cmd {
+                        let result = await MacCommands.run(cmd)
+                        report = MacCommands.report(cmd, status: result.status, output: result.output)
+                    }
                     self.exchanges[index].answer += ok ? "\n\n" : "\n\n(You said no to that.)\n\n"
                     said = self.exchanges[index].answer.count
                     let soFar = history + [AssistantClient.Turn(question: note + q, answer: self.exchanges[index].answer)]
                     self.exchanges[index].activity = "Thinking…"
-                    try await askBrain(report, soFar, nil)
+                    try await askBrain(report, soFar, picture)
                     if !ok { break }
                 }
 
@@ -550,14 +563,15 @@ final class AssistantModel: ObservableObject {
     /// A command from an answer only brain waiting on the person's OK (MacCommands).
     private var commandAnswer: CheckedContinuation<Bool, Never>?
 
-    /// Shows the approval card for a command and waits for Allow or Deny.
-    func askToRun(_ cmd: String) async -> Bool {
+    /// Shows the approval card for a command or a hands step and waits for Allow or Deny.
+    func askToRun(tool: String, input: [String: Any]) async -> Bool {
         await withCheckedContinuation { c in
             commandAnswer = c
-            approval = ClaudeCodeSession.Approval(id: "mercury-run-" + UUID().uuidString, tool: "Bash", input: ["command": cmd])
+            approval = ClaudeCodeSession.Approval(id: "mercury-run-" + UUID().uuidString, tool: tool, input: input)
             cardOpen = true
         }
     }
+
 
     func decide(allow: Bool, always: Bool = false) {
         guard let a = approval else { return }

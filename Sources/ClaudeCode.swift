@@ -26,6 +26,7 @@ final class ClaudeCodeSession: @unchecked Sendable {
     static func controlsComputer(_ tool: String, _ input: [String: Any]) -> Bool {
         let t = tool.lowercased()
         if t.contains("computer-use") || t.contains("computer_use") || t.hasSuffix("__computer") { return true }
+        if ["mcp__bubble__mac_tap", "mcp__bubble__mac_type", "mcp__bubble__mac_keys"].contains(t) { return true }
         guard t == "bash", let cmd = (input["command"] as? String)?.lowercased() else { return false }
         return ["system events", "keystroke", "key code", "cgevent", "cliclick", "pyautogui", "osascript -e 'tell application",
                 "osascript -e \"tell application", "click at", "quartz"].contains { cmd.contains($0) }
@@ -122,7 +123,7 @@ final class ClaudeCodeSession: @unchecked Sendable {
             .filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
-    private static let handsRule = "To open an app or a web page, use the open command."
+    private static let handsRule = "To open an app or a web page, or to click, type or press keys in an app, use Mercury's tools: mac_open, mac_screen, then mac_tap, mac_type or mac_keys."
 
     private static let actionRules = """
     Doing things: when the user asks you to do something ("email Alex this", "find me…", "book…"), do it with \
@@ -332,6 +333,12 @@ final class ClaudeCodeSession: @unchecked Sendable {
                   req["subtype"] as? String == "can_use_tool", let tool = req["tool_name"] as? String else { return }
             let input = req["input"] as? [String: Any] ?? [:]
             let a = Approval(id: id, tool: tool, input: input)
+            // Mercury's hands on the Mac: looking runs freely; taps that send, post or delete, and Return, always ask.
+            if MacHands.isMacTool(tool) {
+                let free = tool == "mcp__bubble__mac_screen" || tool == "mcp__bubble__mac_screenshot" || (!MacHands.alwaysAsks(tool, input) && (alwaysAllowed.contains(tool) || HandsOn.current == .goForIt))
+                if free { answer(a, allow: true) } else { emit(.approval(a)) }
+                return
+            }
             if Self.isSafe(tool, input) && (Self.isReadOnly(tool) || (!profile.isJob && alwaysAllowed.contains(tool)) || autoAllow?(tool, input) == true) {
                 answer(a, allow: true)
             } else {
@@ -425,6 +432,7 @@ final class ClaudeCodeSession: @unchecked Sendable {
 
     static func describe(_ tool: String, _ input: [String: Any]) -> String {
         if tool == "Bash" { return input["command"] as? String ?? "" }
+        if let mac = MacHands.describe(tool, input) { return mac }
 
         if let path = input["file_path"] as? String { return path.replacingOccurrences(of: NSHomeDirectory(), with: "~") }
         let pairs = input.prefix(4).map { k, v in "\(k): \(String(describing: v).prefix(120))" }

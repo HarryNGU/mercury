@@ -154,6 +154,7 @@ final class BubbleToolServer: @unchecked Sendable {
 
     private static let tools: [[String: Any]] = {
         var t: [[String: Any]] = [prepareMessageTool]
+        t += MacHands.toolDefinitions
         return t
     }()
 
@@ -184,6 +185,7 @@ enum BubbleTools {
     /// A tool's reply as MCP content.
 
     static func content(_ name: String, _ args: [String: Any]) async -> ([[String: Any]], Bool) {
+        if name == "mac_screenshot" { return await MacHands.screenshot() }
         let (text, isError) = await call(name, args)
         return ([["type": "text", "text": text]], isError)
     }
@@ -192,6 +194,13 @@ enum BubbleTools {
         switch name {
         case "prepare_message":
             return await prepareMessage(app: args["app"] as? String ?? "", to: args["to"] as? String ?? "", text: args["text"] as? String ?? "")
+        case "mac_screen":
+            return MacHands.screen()
+        case "mac_tap":
+            return MacHands.tap(args)
+        case "mac_type": return await MacHands.type(args)
+        case "mac_keys": return MacHands.keys(args)
+        case "mac_open": return MacHands.open(args)
         default:
             return ("Unknown tool \(name).", true)
         }
