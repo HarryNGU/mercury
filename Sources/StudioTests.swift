@@ -402,7 +402,8 @@ enum StudioTests {
             Task { @MainActor in
                 var reply = ""
                 do {
-                    try await FreeAI.ask("In one short sentence: how do I check which version of my operating system I have?", history: [], screenshot: nil, transcript: "") { reply += $0 }
+                    let q = Settings.d.string(forKey: "brainsQuestion") ?? "In one short sentence: how do I check which version of my operating system I have?"
+                    try await FreeAI.ask(q, history: [], screenshot: nil, transcript: "") { reply += $0 }
                     log("brainstest: free AI replied \"\(reply.replacingOccurrences(of: "\n", with: " ").prefix(160))\", \(FreeAI.remaining.map(String.init) ?? "?") left today")
                 } catch { log("brainstest: free AI failed: \(error.localizedDescription)") }
                 let saved = Settings.d.string(forKey: "openAIBaseURL")

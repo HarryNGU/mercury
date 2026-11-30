@@ -330,14 +330,41 @@ final class AssistantModel: ObservableObject {
                 let onText: @MainActor (String) -> Void = { piece in
                     if index < self.exchanges.count { self.exchanges[index].answer += piece; self.exchanges[index].activity = nil }
                 }
-                switch Settings.assistantBrain {
-                case .free: try await FreeAI.ask(note + q, history: history, screenshot: shot, transcript: transcript, onText: onText)
-                case .openai: try await OpenAIClient.ask(note + q, history: history, screenshot: shot, transcript: transcript, onText: onText)
-                case .codex: try await PlanBrain.ask(.codex, question: note + q, history: history, screenshot: shot, transcript: transcript, onText: onText)
-                case .grokPlan: try await PlanBrain.ask(.grok, question: note + q, history: history, screenshot: shot, transcript: transcript, onText: onText)
-                case .antigravity: try await PlanBrain.ask(.antigravity, question: note + q, history: history, screenshot: shot, transcript: transcript, onText: onText)
-                default: try await AssistantClient.ask(note + q, history: history, screenshot: shot, transcript: transcript, onText: onText)
+                func askBrain(_ text: String, _ history: [AssistantClient.Turn], _ shot: Data?) async throws {
+                    switch Settings.assistantBrain {
+                    case .free: try await FreeAI.ask(text, history: history, screenshot: shot, transcript: transcript, onText: onText)
+                    case .openai: try await OpenAIClient.ask(text, history: history, screenshot: shot, transcript: transcript, onText: onText)
+                    case .codex: try await PlanBrain.ask(.codex, question: text, history: history, screenshot: shot, transcript: transcript, onText: onText)
+                    case .grokPlan: try await PlanBrain.ask(.grok, question: text, history: history, screenshot: shot, transcript: transcript, onText: onText)
+                    case .antigravity: try await PlanBrain.ask(.antigravity, question: text, history: history, screenshot: shot, transcript: transcript, onText: onText)
+                    default: try await AssistantClient.ask(text, history: history, screenshot: shot, transcript: transcript, onText: onText)
+                    }
                 }
+                try await askBrain(note + q, history, shot)
+                // Opens or plays what the answer asked Mercury to (QuickActions), once, for this answer only.
+                if !self.testing, index < self.exchanges.count { await QuickActions.run(self.exchanges[index].answer) }
+                // Commands the brain asked Mercury to run (MacCommands): run, report back, let it carry on.
+                var step = 0, said = 0
+                while !self.testing, step < MacCommands.maxSteps, index < self.exchanges.count {
+                    let fresh = String(self.exchanges[index].answer.dropFirst(said))
+                    guard let cmd = MacCommands.command(in: fresh) else { break }
+                    step += 1
+                    let decision = MacCommands.decide(cmd, mode: HandsOn.current)
+                    if decision == .never { break }
+                    let ok = decision == .run ? true : await self.askToRun(cmd)
+                    try Task.checkCancellation()
+                    self.exchanges[index].activity = ok ? "Running it…" : nil
+                    let result = ok ? await MacCommands.run(cmd) : nil
+                    let report = MacCommands.report(cmd, status: result?.status, output: result?.output ?? "")
+                    self.exchanges[index].answer += ok ? "\n\n" : "\n\n(You said no to that.)\n\n"
+                    said = self.exchanges[index].answer.count
+                    let soFar = history + [AssistantClient.Turn(question: note + q, answer: self.exchanges[index].answer)]
+                    self.exchanges[index].activity = "Thinking…"
+                    try await askBrain(report, soFar, nil)
+                    if !ok { break }
+                }
+
+
             } catch is CancellationError {
             } catch {
                 self.error = error.localizedDescription
@@ -520,8 +547,22 @@ final class AssistantModel: ObservableObject {
         return url
     }
 
+    /// A command from an answer only brain waiting on the person's OK (MacCommands).
+    private var commandAnswer: CheckedContinuation<Bool, Never>?
+
+    /// Shows the approval card for a command and waits for Allow or Deny.
+    func askToRun(_ cmd: String) async -> Bool {
+        await withCheckedContinuation { c in
+            commandAnswer = c
+            approval = ClaudeCodeSession.Approval(id: "mercury-run-" + UUID().uuidString, tool: "Bash", input: ["command": cmd])
+            cardOpen = true
+        }
+    }
+
     func decide(allow: Bool, always: Bool = false) {
         guard let a = approval else { return }
+        if let c = commandAnswer { commandAnswer = nil; approval = nil; c.resume(returning: allow); return }
+
         session.answer(a, allow: allow, always: always)
         approval = nil
     }
@@ -529,7 +570,9 @@ final class AssistantModel: ObservableObject {
     func stopAnswer() {
         setControlling(false)
         current?.cancel()
+        if let c = commandAnswer { commandAnswer = nil; approval = nil; c.resume(returning: false) }
         if Settings.assistantBrain == .claudeCode && thinking { session.interrupt() }
+
         if let a = approval { session.answer(a, allow: false); approval = nil }
         thinking = false
     }

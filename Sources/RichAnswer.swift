@@ -30,6 +30,8 @@ struct RichAnswer: View {
         case send(String)
         /// Something about you the AI offers to remember: shown as a Remember? button.
         case remember(String)
+        /// Something Mercury opened or played for the brain (QuickActions).
+        case quick(String)
     }
 
     var body: some View {
@@ -70,6 +72,8 @@ struct RichAnswer: View {
                     SendCard(message: message)
                 case .remember(let fact):
                     RememberChip(fact: fact)
+                case .quick(let label):
+                    Label(label, systemImage: "play.circle").font(.system(size: size - 1)).foregroundStyle(.secondary)
                 }
             }
         }
@@ -108,7 +112,11 @@ struct RichAnswer: View {
             if let q = Self.capture(#"^\[\[\s*images?\s*:\s*(.+?)\s*\]\]$"#, in: line) {
                 flush(); out.append(.imageSearch(q)); continue
             }
+            if let a = QuickActions.parse(line) {
+                flush(); out.append(.quick(QuickActions.label(a))); continue
+            }
             if let q = Self.capture(#"^\[\[\s*remember\s*:\s*(.+?)\s*\]\]$"#, in: line) {
+
                 flush(); out.append(.remember(q)); continue
             }
             if let q = Self.capture(#"^\[\[\s*molecule\s*:\s*(.+?)\s*\]\]$"#, in: line) {

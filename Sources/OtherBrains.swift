@@ -132,10 +132,14 @@ enum FreeAI {
 extension AssistantClient {
     /// For the brains that can't act on the Mac (the free AI and your own key). It comes first so the free
     /// AI's length cap never cuts it off.
-    static var answerOnlySystem: String { body(extra: typingNote) }
+    static var answerOnlySystem: String {
+        body(extra: typingNote + "\n\n" + QuickActions.prompt + (HandsOn.current == .suggest ? "" : "\n\n" + MacCommands.prompt))
+    }
+
 
     static let typingNote = """
-    You can't click, open or send things yourself. But Mercury can type a message for the user: when they want a \
+    You can't click on the screen yourself. But Mercury can type a message for the user: when they want a \
+
     message written, replied, sent or typed somewhere, put the exact words to send in a fenced block that starts \
     with ```send on its own line and ends with ```, with nothing else inside it. Mercury shows it as a card with \
     Type it in and Send buttons. The user clicks the message box in their app, then presses one, and Mercury types \

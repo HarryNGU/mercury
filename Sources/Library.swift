@@ -890,7 +890,7 @@ struct AssistantPage: View {
             PageHeader(title: "Assistant", subtitle: "Press \(keys.label(.assist)) anywhere. Mercury sees your screen, can hear your call, and Claude helps as it happens.") {
                 PrimaryButton(title: "Open", icon: "sparkles") { model.onAssist?() }
             }
-            SettingsGroup(title: "Brain", footer: "Which AI Mercury answers with. Only Claude, through Claude Code, can do things on your Mac; the others answer and look at your screen.") {
+            SettingsGroup(title: "Brain", footer: "Which AI Mercury answers with. Each one can do things on your Mac, asking first unless you chose Go for it. Claude, through Claude Code, also knows your notes and connected apps.") {
                 BrainSetup().padding(16)
             }
             SettingsGroup(title: "Claude", footer: brain == .claudeCode ? "The API key is only needed for the reel editor chat, AI polish, and the API-key-only brain." : "One API key for everything in Mercury (assistant, reel editor, AI polish). It stays in your Mac's Keychain. Usage is billed to your Anthropic account, separately from a Claude.ai subscription.") {

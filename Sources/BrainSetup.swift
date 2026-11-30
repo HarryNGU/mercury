@@ -408,12 +408,12 @@ struct BrainSetup: View {
 
     private func connectedText(_ s: AIService) -> String {
         switch s {
-        case .claude where Settings.assistantBrain == .api: "I answer and look at your screen when you ask. Doing things on your Mac needs Claude Code."
+        case .claude where Settings.assistantBrain == .api: "I answer and look at your screen when you ask. I can do things on your Mac too, with your OK."
         case .claude: "I'll know your notes and the apps you connected to Claude, and I can do things for you, always with your OK."
-        case .free: "40 messages a day on this Mac, no account. I answer and look at your screen when you ask. Doing things on your Mac needs Claude."
+        case .free: "40 messages a day on this Mac, no account. I answer and look at your screen when you ask. I can do things on your Mac too, with your OK."
         case .chatgpt where onPlan, .gemini where onPlan, .grok where onPlan:
-            "I use the plan you already have, through \(cli(s).map { "\($0.maker)'s \($0.toolName)" } ?? "its own") tool, so there's no key and no extra cost. I answer and look at your screen when you ask. Doing things on your Mac needs Claude."
-        default: "Your key is saved in your Mac's Keychain. I answer and look at your screen when you ask. Doing things on your Mac needs Claude."
+            "I use the plan you already have, through \(cli(s).map { "\($0.maker)'s \($0.toolName)" } ?? "its own") tool, so there's no key and no extra cost. I answer and look at your screen when you ask. I can do things on your Mac too, with your OK."
+        default: "Your key is saved in your Mac's Keychain. I answer and look at your screen when you ask. I can do things on your Mac too, with your OK."
         }
     }
 

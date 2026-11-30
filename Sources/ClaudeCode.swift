@@ -93,6 +93,7 @@ final class ClaudeCodeSession: @unchecked Sendable {
     /// Extra things this session may do without asking (a job's working folders), checked after `isSafe`.
     var autoAllow: ((String, [String: Any]) -> Bool)?
 
+
     init(profile: Profile = .assistant) {
         self.profile = profile
         sessionID = Settings.d.string(forKey: profile.sessionKey)

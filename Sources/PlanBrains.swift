@@ -152,7 +152,7 @@ enum PlanBrain {
             if (try? screenshot.write(to: f)) != nil { shotFile = f }
         }
 
-        var prompt = "<instructions>\n\(AssistantClient.answerOnlySystem)\nDon't run commands or change files: just answer.\n</instructions>\n\n"
+        var prompt = "<instructions>\n\(AssistantClient.answerOnlySystem)\nDon't run commands or change files with your own tools: put them in Mercury's ```run blocks, and use its [[open: ...]] and [[play: ...]] lines, as described above.\n</instructions>\n\n"
         let past = history.suffix(8).filter { !$0.answer.isEmpty }
         if !past.isEmpty {
             prompt += "<earlier_in_this_chat>\n" + past.map { "Me: \($0.question)\nYou: \($0.answer)" }.joined(separator: "\n\n") + "\n</earlier_in_this_chat>\n\n"

@@ -1113,6 +1113,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 }
 
+// Finds YouTube's top result for a play line, without opening it: `--quickplay "song name"`.
+if let i = CommandLine.arguments.firstIndex(of: "--quickplay") {
+    let q = CommandLine.arguments.count > i + 1 ? CommandLine.arguments[i + 1] : "lofi beats"
+    let done = DispatchSemaphore(value: 0)
+    Task { print("quickplay: \(await QuickActions.youtubeTop(q)?.absoluteString ?? "no result, would open the search page")"); done.signal() }
+    done.wait(); exit(0)
+}
 if CommandLine.arguments.contains("--openrouter") { OpenRouterCheck.run(CommandLine.arguments) }
 // Checks a downloaded tool the way the installer does: `--toolcheck codex|antigravity|grok program`. Runs nothing it checks.
 if let i = CommandLine.arguments.firstIndex(of: "--toolcheck") {
